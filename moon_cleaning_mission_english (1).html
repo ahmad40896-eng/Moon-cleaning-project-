@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Moon Cleaning Mission</title>
+<style>
+:root{--gold:#ffd36a;--cyan:#73e7ff;--panel:rgba(10,17,35,.88)}
+*{box-sizing:border-box}body{margin:0;background:#050914;color:#fff;font-family:system-ui,"Noto Nastaliq Urdu",sans-serif;overflow:hidden}
+#game{display:block;width:100vw;height:100dvh;background:#050914;touch-action:none}
+.hud{position:fixed;inset:10px 10px auto 10px;display:flex;gap:7px;justify-content:space-between;align-items:flex-start;pointer-events:none;flex-wrap:wrap}
+.stat,.panel{background:var(--panel);border:1px solid #344765;border-radius:13px;padding:7px 11px;box-shadow:0 5px 22px #0008;backdrop-filter:blur(8px);font-size:13px}
+.stat b{color:var(--gold)}.right{display:flex;gap:6px;flex-wrap:wrap}
+.controls{position:fixed;bottom:14px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:end;pointer-events:none}
+.pad{display:grid;grid-template-columns:48px 48px 48px;grid-template-rows:48px 48px;gap:4px;pointer-events:auto}
+.pad button,.actions button,.topbuttons button{border:1px solid #6483a8;background:#152743eF;color:white;border-radius:12px;font-size:18px;min-width:46px;min-height:44px}
+.pad .up{grid-column:2}.pad .left{grid-column:1;grid-row:2}.pad .down{grid-column:2;grid-row:2}.pad .rightkey{grid-column:3;grid-row:2}
+.actions{display:flex;gap:6px;pointer-events:auto;flex-wrap:wrap;justify-content:end}.actions button{font-size:12px;padding:0 10px}.topbuttons{position:fixed;top:75px;right:10px;display:flex;gap:6px}.topbuttons button{font-size:12px;padding:0 10px;min-height:36px}
+#modal{position:fixed;inset:0;background:#020611c9;display:none;align-items:center;justify-content:center;padding:16px;z-index:5}
+.sheet{width:min(560px,100%);max-height:85dvh;overflow:auto;background:linear-gradient(145deg,#172943,#091323);border:1px solid #6583a7;border-radius:18px;padding:18px;box-shadow:0 15px 60px #000}
+.sheet h2{margin:0 0 10px;color:var(--gold)}.sheet p{color:#c9d8ed;font-size:13px;line-height:1.7}
+.items{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.item{background:#0c1a2d;border:1px solid #344b69;border-radius:12px;padding:10px}.item b{color:#fff}.item small{display:block;color:#a9bfd8;margin:5px 0 9px}.item button,.close{background:#dba83f;color:#172033;border:0;border-radius:8px;padding:8px 12px;font-weight:700}
+.close{margin-top:12px;background:#294666;color:white}.bar{height:8px;background:#263c56;border-radius:9px;overflow:hidden;margin-top:5px}.bar i{display:block;height:100%;background:linear-gradient(90deg,#4ee0d0,#ffe078);width:0}
+#toast{position:fixed;top:125px;left:50%;transform:translateX(-50%);background:#12243a;border:1px solid #6685a7;padding:9px 14px;border-radius:12px;display:none;z-index:8;text-align:center;font-size:13px}
+@media(max-width:520px){.stat{font-size:11px;padding:6px 8px}.pad{grid-template-columns:42px 42px 42px;grid-template-rows:42px 42px}.pad button{min-width:42px;min-height:40px}.actions button{min-height:40px;padding:0 7px}.topbuttons{top:94px}.items{grid-template-columns:1fr 1fr}}
+</style></head>
+<body>
+<canvas id="game"></canvas>
+<div class="hud">
+ <div class="right">
+  <div class="stat">💰 Money: <b id="money">250</b></div>
+  <div class="stat">🪨 Dust: <b id="dust">0</b>/<b id="cap">30</b></div>
+  <div class="stat">✨ Crystals: <b id="crystals">0</b></div>
+ </div>
+ <div class="stat">📍 <b id="zone">Starting Area</b><div class="bar" style="width:120px"><i id="xpbar"></i></div></div>
+</div>
+<div class="topbuttons"><button onclick="openShop()">🛒 Shop / Upgrades</button><button onclick="openShip()">🚀 Spaceship</button><button onclick="sellDust()">🏭 Recycle</button></div>
+<div class="controls">
+ <div class="pad">
+  <button class="up" data-key="up">▲</button><button class="left" data-key="left">◀</button><button class="down" data-key="down">▼</button><button class="rightkey" data-key="right">▶</button>
+ </div>
+ <div class="actions"><button id="cleanBtn">⛏️ Cleaning</button><button onclick="sellDust()">Sell Dust</button><button onclick="rest()">Rest</button></div>
+</div>
+<div id="toast"></div>
+<div id="modal"><div class="sheet"><div id="sheetContent"></div><button class="close" onclick="closeModal()">بند کریں</button></div></div>
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let W=0,H=0,scale=1;
+function resize(){W=canvas.width=innerWidth*devicePixelRatio;H=canvas.height=innerHeight*devicePixelRatio;scale=devicePixelRatio;ctx.setTransform(scale,0,0,scale,0,0);W=innerWidth;H=innerHeight}
+addEventListener('resize',resize);resize();
+const world={w:2600,h:1900};
+let player={x:280,y:270,r:13,speed:2.4};
+let money=250,dust=0,capacity=30,crystals=0,tool=1,power=1,bagLevel=1,belt=0,drill=0,auto=0;
+let keys={},cleaning=false,rocks=[],machines=[],flags=[],ship={x:280,y:270},lastClean=0,travel=0;
+for(let i=0;i<260;i++){let x=100+Math.random()*2400,y=100+Math.random()*1700;rocks.push({x,y,r:10+Math.random()*24,hp:1+Math.floor(Math.random()*3),max:3,kind:Math.random()});}
+for(let i=0;i<35;i++)machines.push({x:250+Math.random()*2200,y:200+Math.random()*1500,r:13,done:false});
+const flagNames=['Pakistan','USA','UK','Germany','China','France','Turkey','Japan'];
+for(let i=0;i<flagNames.length;i++)flags.push({x:500+(i%4)*520,y:480+Math.floor(i/4)*850,name:flagNames[i],done:false});
+let stars=Array.from({length:130},()=>({x:Math.random()*2600,y:Math.random()*1900,s:Math.random()*2}));
+function toast(t){let e=document.getElementById('toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',1900)}
+function updateHud(){moneyEl.textContent=money;dustEl.textContent=dust;capEl.textContent=capacity;crystalsEl.textContent=crystals;document.getElementById('xpbar').style.width=Math.min(100,(crystals%10)*10)+'%';document.getElementById('zone').textContent=player.x>1900?'Far Crater':player.y>1200?'Southern Plains':'Starting Area'}
+const moneyEl=document.getElementById('money'),dustEl=document.getElementById('dust'),capEl=document.getElementById('cap'),crystalsEl=document.getElementById('crystals');
+function nearestRock(){let best=null,bd=65;for(let r of rocks){if(r.hp<=0)continue;let d=Math.hypot(r.x-player.x,r.y-player.y);if(d<bd){bd=d;best=r}}return best}
+function clean(){if(dust>=capacity){toast('Your bag is full! Go to the recycling machine.');return}let r=nearestRock();if(!r){toast('No rocks or dust nearby.');return}r.hp-=power;dust=Math.min(capacity,dust+power*2);if(r.hp<=0){if(Math.random()<.16+drill*.04){crystals++;toast('💎 Rare crystal found!')}else toast('🪨 Rock cleaned!')}updateHud()}
+function sellDust(){if(!dust){toast('There is no dust in your bag.');return}let earned=dust*(2+drill);money+=earned;toast('🏭 Dust recycled! +$'+earned);dust=0;updateHud()}
+function rest(){if(Math.hypot(player.x-ship.x,player.y-ship.y)>100){toast('Rest کے لیے Spaceship کے قریب آئیں۔');return}dust=Math.max(0,dust-0);toast('🚀 Rest مکمل! توانائی بحال ہوگئی۔')}
+function openModal(html){document.getElementById('sheetContent').innerHTML=html;document.getElementById('modal').style.display='flex'}
+function closeModal(){document.getElementById('modal').style.display='none'}
+function buy(label,cost,fn){if(money<cost){toast('Not enough money!');return}money-=cost;fn();updateHud();toast(label+' purchased!');openShop()}
+function openShop(){openModal(`<h2>🛒 Mission Store</h2><p>Cleaning کے آلات، بیگ اور مشین اپ گریڈ کریں۔</p><div class="items">
+<div class="item"><b>Large Dust Bag</b><small>Capacity +30 | Price $180</small><button onclick="buy('بڑا بیگ',180,()=>{capacity+=30;bagLevel++})">Buy</button></div>
+<div class="item"><b>Powerful Cleaner</b><small>Cleaning کی طاقت +1 | قیمت $220</small><button onclick="buy('کلینر',220,()=>{power++;tool++})">Buy</button></div>
+<div class="item"><b>Drill Machine</b><small>Improves recycling income and crystal chance | $350</small><button onclick="buy('ڈرل',350,()=>drill++)">Buy</button></div>
+<div class="item"><b>Conveyor Belt</b><small>Transports collected materials toward the ship | $300</small><button onclick="buy('کنویئر',300,()=>belt++)">Buy</button></div>
+<div class="item"><b>Auto Cleaner</b><small>شپ کے آس پاس خودکار Cleaning | $500</small><button onclick="buy('Auto Cleaner',500,()=>auto++)">Buy</button></div>
+<div class="item"><b>Crystal Exchange</b><small>$120 for each crystal</small><button onclick="if(crystals){crystals--;money+=120;updateHud();toast('کرسٹل Sell ہوگیا')}else toast('No crystals available.')}">Sell</button></div>
+</div>`)}
+function openShip(){openModal(`<h2>🚀 ارتھ بیس Spaceship</h2><p>یہ آپ کا محفوظ بیس ہے۔ یہاں Rest، اپ گریڈ اور سامان کی ترسیل ہوگی۔</p><div class="items">
+<div class="item"><b>Conveyor Slots</b><small>Current belts: ${belt} | Each belt helps transport materials from distant areas.</small><button onclick="buy('Conveyor Belt',300,()=>belt++)">Buy another belt $300</button></div>
+<div class="item"><b>Return to Ship</b><small>Return to the spaceship instantly.</small><button onclick="player.x=ship.x;player.y=ship.y;closeModal();toast('Returned to the spaceship!')">Return</button></div>
+<div class="item"><b>Rest گاہ</b><small>مشن کے بعد Rest کریں۔</small><button onclick="player.x=ship.x;player.y=ship.y;closeModal();rest()">Rest کریں</button></div>
+</div>`)}
+function draw(){ctx.clearRect(0,0,W,H);let camX=Math.max(0,Math.min(world.w-W,player.x-W/2)),camY=Math.max(0,Math.min(world.h-H,player.y-H/2));
+ctx.save();ctx.translate(-camX,-camY);
+let grad=ctx.createRadialGradient(1200,850,100,1200,850,1700);grad.addColorStop(0,'#b6a88a');grad.addColorStop(.45,'#786f62');grad.addColorStop(1,'#343a43');ctx.fillStyle=grad;ctx.fillRect(0,0,world.w,world.h);
+ctx.strokeStyle='#ffffff12';ctx.lineWidth=1;for(let x=0;x<world.w;x+=100){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,world.h);ctx.stroke()}for(let y=0;y<world.h;y+=100){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(world.w,y);ctx.stroke()}
+for(let s of stars){ctx.fillStyle='#fff7';ctx.fillRect(s.x,s.y,s.s,s.s)}
+// craters
+for(let i=0;i<50;i++){let x=(i*317)%world.w,y=(i*197)%world.h;ctx.fillStyle='#262d35';ctx.beginPath();ctx.ellipse(x,y,24+i%35,13+i%20,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#c7b99c44';ctx.stroke()}
+for(let r of rocks){if(r.hp<=0)continue;ctx.fillStyle=r.kind>.7?'#746f68':'#9a9283';ctx.beginPath();ctx.moveTo(r.x-r.r,r.y+r.r*.4);ctx.lineTo(r.x-r.r*.6,r.y-r.r*.6);ctx.lineTo(r.x+r.r*.1,r.y-r.r);ctx.lineTo(r.x+r.r,r.y-r.r*.2);ctx.lineTo(r.x+r.r*.7,r.y+r.r);ctx.closePath();ctx.fill();ctx.strokeStyle='#d8c8a4';ctx.stroke();ctx.fillStyle='#242a31';ctx.fillRect(r.x-8,r.y+r.r+4,16,3);ctx.fillStyle='#f0c65f';ctx.fillRect(r.x-8,r.y+r.r+4,16*(r.hp/3),3)}
+for(let f of flags){ctx.font='22px sans-serif';ctx.fillText(f.done?'🏳️':'🚩',f.x,f.y);ctx.font='12px sans-serif';ctx.fillStyle='#fff';ctx.fillText(f.name,f.x-15,f.y+18)}
+for(let m of machines){ctx.fillStyle='#1d4856';ctx.fillRect(m.x-17,m.y-17,34,34);ctx.strokeStyle='#83e8ee';ctx.strokeRect(m.x-17,m.y-17,34,34);ctx.fillStyle='#b9faff';ctx.font='18px sans-serif';ctx.fillText('⚙',m.x-10,m.y+7)}
+// ship
+ctx.font='38px sans-serif';ctx.fillText('🚀',ship.x-18,ship.y+12);ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.fillText('Spaceship / بیس',ship.x-34,ship.y+32);
+// player
+ctx.fillStyle='#172b42';ctx.beginPath();ctx.arc(player.x,player.y,15,0,Math.PI*2);ctx.fill();ctx.fillStyle='#f5c68d';ctx.beginPath();ctx.arc(player.x,player.y-4,7,0,Math.PI*2);ctx.fill();ctx.fillStyle='#58d9ee';ctx.fillRect(player.x-8,player.y+4,16,12);
+if(cleaning){ctx.strokeStyle='#fff3a5';ctx.lineWidth=3;ctx.beginPath();ctx.arc(player.x,player.y,32+Math.sin(Date.now()/80)*4,0,Math.PI*2);ctx.stroke()}
+ctx.restore();
+requestAnimationFrame(draw)}
+function step(){let dx=(keys.right?1:0)-(keys.left?1:0),dy=(keys.down?1:0)-(keys.up?1:0);if(dx||dy){let l=Math.hypot(dx,dy);player.x+=dx/l*player.speed;player.y+=dy/l*player.speed}player.x=Math.max(20,Math.min(world.w-20,player.x));player.y=Math.max(20,Math.min(world.h-20,player.y));
+if(auto&&Math.hypot(player.x-ship.x,player.y-ship.y)<170&&Date.now()-lastClean>900){clean();lastClean=Date.now()}
+for(let f of flags){if(!f.done&&Math.hypot(player.x-f.x,player.y-f.y)<38){f.done=true;money+=1000;toast('🏁 '+f.name+' flag cleaned! +$1000');updateHud()}}
+if(belt&&dust>0&&Math.hypot(player.x-ship.x,player.y-ship.y)<250&&Date.now()%100<20){let n=Math.min(dust,1);dust-=n;money+=n*2;updateHud()}
+requestAnimationFrame(step)}
+document.querySelectorAll('[data-key]').forEach(b=>{let k=b.dataset.key;b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true});['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false))});
+addEventListener('keydown',e=>{let map={ArrowUp:'up',w:'up',ArrowDown:'down',s:'down',ArrowLeft:'left',a:'left',ArrowRight:'right',d:'right'};if(map[e.key])keys[map[e.key]]=true;if(e.key===' '){clean();e.preventDefault()}});addEventListener('keyup',e=>{let map={ArrowUp:'up',w:'up',ArrowDown:'down',s:'down',ArrowLeft:'left',a:'left',ArrowRight:'right',d:'right'};if(map[e.key])keys[map[e.key]]=false});
+document.getElementById('cleanBtn').addEventListener('pointerdown',()=>{cleaning=true;clean()});document.getElementById('cleanBtn').addEventListener('pointerup',()=>cleaning=false);document.getElementById('cleanBtn').addEventListener('pointerleave',()=>cleaning=false);
+updateHud();draw();step();
+</script></body></html>
